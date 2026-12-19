@@ -1,6 +1,8 @@
 "use client";
 
-import { useId, useMemo, useState, useSyncExternalStore } from "react";
+import { useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import Link from "next/link";
+import { ResultsDashboard } from "@/components/ResultsDashboard";
 import { getModelsByProvider } from "@/data/models";
 import { calculateOptimization, type OptimizationResult } from "@/lib/costEngine";
 import {
@@ -9,6 +11,7 @@ import {
   type InferredFieldEntry,
   type WorkloadLineField,
 } from "@/lib/intakeSchema";
+import { SPEND_BANDS } from "@/lib/reportSchema";
 import {
   PROVIDER_IDS,
   QUALITY_REQUIREMENTS,
@@ -184,15 +187,6 @@ function toInferredSetMap(
   return map;
 }
 
-function formatUsd(amount: number): string {
-  return new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: "USD",
-    minimumFractionDigits: amount < 100 ? 2 : 0,
-    maximumFractionDigits: amount < 100 ? 2 : 0,
-  }).format(amount);
-}
-
 interface FieldLabelProps {
   htmlFor: string;
   label: string;
@@ -224,6 +218,9 @@ export function WorkloadForm() {
   const formHeadingId = useId();
   const intakeInputId = useId();
   const intakeHelpId = useId();
+  const leadHeadingId = useId();
+  const leadEmailHelpId = useId();
+  const resultsSectionRef = useRef<HTMLDivElement>(null);
 
   const stored = useSyncExternalStore(
     subscribeToWorkloadStore,
@@ -244,7 +241,32 @@ export function WorkloadForm() {
   } | null>(null);
 
   const [formError, setFormError] = useState<string | null>(null);
-  const [savedPreview, setSavedPreview] = useState<OptimizationResult | null>(null);
+  const [calculatedResult, setCalculatedResult] =
+    useState<OptimizationResult | null>(null);
+  const [calculatedWorkloads, setCalculatedWorkloads] = useState<
+    WorkloadLine[] | null
+  >(null);
+
+  // Lead capture & report saving state
+  const [leadEmail, setLeadEmail] = useState("");
+  const [companyName, setCompanyName] = useState("");
+  const [role, setRole] = useState("");
+  const [spendBand, setSpendBand] = useState("");
+  const [isSavingReport, setIsSavingReport] = useState(false);
+  const [reportError, setReportError] = useState<string | null>(null);
+  const [savedReport, setSavedReport] = useState<{
+    id: string;
+    shareUrl: string;
+    emailSent: boolean;
+    emailNotice?: string;
+  } | null>(null);
+
+  function clearCalculatedResults() {
+    setCalculatedResult(null);
+    setCalculatedWorkloads(null);
+    setSavedReport(null);
+    setReportError(null);
+  }
 
   function updateLine<K extends keyof WorkloadLine>(
     lineId: string,
@@ -252,7 +274,7 @@ export function WorkloadForm() {
     value: WorkloadLine[K]
   ) {
     setFormError(null);
-    setSavedPreview(null);
+    clearCalculatedResults();
     updateWorkloadStore((prev) => {
       const nextLines = prev.lines.map((line) => {
         if (line.id !== lineId) return line;
@@ -276,7 +298,7 @@ export function WorkloadForm() {
 
   function handleAddLine() {
     setFormError(null);
-    setSavedPreview(null);
+    clearCalculatedResults();
     updateWorkloadStore((prev) => {
       const existingIds = new Set(prev.lines.map((l) => l.id));
       let nextIdx = prev.lines.length + 1;
@@ -289,7 +311,7 @@ export function WorkloadForm() {
 
   function handleRemoveLine(lineId: string) {
     setFormError(null);
-    setSavedPreview(null);
+    clearCalculatedResults();
     updateWorkloadStore((prev) => {
       if (prev.lines.length <= 1) return prev;
       return {
@@ -305,7 +327,7 @@ export function WorkloadForm() {
   function handleReset() {
     setParseNotice(null);
     setFormError(null);
-    setSavedPreview(null);
+    clearCalculatedResults();
     clearWorkloadStore();
   }
 
@@ -323,7 +345,7 @@ export function WorkloadForm() {
     setIsParsing(true);
     setParseNotice(null);
     setFormError(null);
-    setSavedPreview(null);
+    clearCalculatedResults();
 
     try {
       const response = await fetch("/api/parse-workload", {
@@ -398,19 +420,76 @@ export function WorkloadForm() {
         issue?.message ||
           "Please verify all workload line fields before calculating savings."
       );
-      setSavedPreview(null);
+      clearCalculatedResults();
       return;
     }
 
     try {
       const result = calculateOptimization(validated.data.workloads);
-      setSavedPreview(result);
+      setCalculatedResult(result);
+      setCalculatedWorkloads(validated.data.workloads);
+      setSavedReport(null);
+      setReportError(null);
+      requestAnimationFrame(() => {
+        resultsSectionRef.current?.focus({ preventScroll: false });
+      });
     } catch (err) {
       setFormError(
         err instanceof Error
           ? err.message
           : "Unable to calculate savings for the provided workload."
       );
+    }
+  }
+
+  async function handleSaveReport(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!calculatedResult || !calculatedWorkloads) return;
+
+    setIsSavingReport(true);
+    setReportError(null);
+
+    try {
+      const response = await fetch("/api/reports", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          workloads: calculatedWorkloads,
+          results: calculatedResult,
+          email: leadEmail.trim(),
+          companyName: companyName.trim(),
+          role: role.trim(),
+          spendBand,
+          intent: "full-report",
+        }),
+      });
+
+      const payload = (await response.json()) as {
+        id?: string;
+        shareUrl?: string;
+        emailSent?: boolean;
+        emailNotice?: string;
+        error?: string;
+      };
+
+      if (!response.ok || !payload.id || !payload.shareUrl) {
+        setReportError(
+          payload.error ||
+            "Could not save your report right now. Please try again."
+        );
+        return;
+      }
+
+      setSavedReport({
+        id: payload.id,
+        shareUrl: payload.shareUrl,
+        emailSent: Boolean(payload.emailSent),
+        emailNotice: payload.emailNotice,
+      });
+    } catch {
+      setReportError("Network error saving report. Please try again.");
+    } finally {
+      setIsSavingReport(false);
     }
   }
 
@@ -857,49 +936,179 @@ export function WorkloadForm() {
         </div>
       </form>
 
-      {/* Live Deterministic Preview (ready for Day 4's dedicated results page) */}
-      {savedPreview ? (
-        <section
+      {/* Deterministic Results Dashboard + Lead-Capture Save Form */}
+      {calculatedResult ? (
+        <div
+          ref={resultsSectionRef}
+          tabIndex={-1}
           aria-live="polite"
-          className="rounded-2xl border border-emerald-300 bg-emerald-50/70 p-6 dark:border-emerald-800 dark:bg-emerald-950/30"
+          className="space-y-8 focus:outline-none"
         >
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h2 className="text-lg font-semibold text-emerald-950 dark:text-emerald-100">
-              Workload Saved &mdash; Deterministic Savings Snapshot
-            </h2>
-            <span className="text-xs font-medium text-emerald-800 dark:text-emerald-300">
-              Full lever &amp; alternative breakdown page coming in Day 4
-            </span>
-          </div>
+          <ResultsDashboard
+            result={calculatedResult}
+            workloads={calculatedWorkloads ?? undefined}
+            shareUrl={savedReport?.shareUrl}
+          />
 
-          <dl className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-3">
-            <div className="rounded-xl bg-white p-4 shadow-xs dark:bg-zinc-900">
-              <dt className="text-xs font-medium uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
-                Current Monthly Spend
-              </dt>
-              <dd className="mt-1 text-2xl font-bold text-zinc-950 dark:text-zinc-50">
-                {formatUsd(savedPreview.totalCurrentMonthlySpend)}
-              </dd>
+          <section
+            aria-labelledby={leadHeadingId}
+            className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-xs dark:border-zinc-800 dark:bg-zinc-950"
+          >
+            <div className="max-w-2xl">
+              <h2
+                id={leadHeadingId}
+                className="text-lg font-semibold text-zinc-950 dark:text-zinc-50"
+              >
+                Save &amp; Email Shareable Audit Report
+              </h2>
+              <p
+                id={leadEmailHelpId}
+                className="mt-1 text-sm text-zinc-600 dark:text-zinc-400"
+              >
+                Generate an anonymised public link to share with your team. We
+                email you the link and strip your email and company name from
+                the public URL.
+              </p>
             </div>
-            <div className="rounded-xl bg-white p-4 shadow-xs dark:bg-zinc-900">
-              <dt className="text-xs font-medium uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
-                Optimized Monthly Spend
-              </dt>
-              <dd className="mt-1 text-2xl font-bold text-emerald-700 dark:text-emerald-400">
-                {formatUsd(savedPreview.totalOptimizedMonthlySpend)}
-              </dd>
-            </div>
-            <div className="rounded-xl bg-white p-4 shadow-xs dark:bg-zinc-900">
-              <dt className="text-xs font-medium uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
-                Projected Annual Savings
-              </dt>
-              <dd className="mt-1 text-2xl font-bold text-emerald-700 dark:text-emerald-400">
-                {formatUsd(savedPreview.totalAnnualSavings)} (
-                {savedPreview.savingsPercentage.toFixed(1)}%)
-              </dd>
-            </div>
-          </dl>
-        </section>
+
+            <form
+              onSubmit={(e) => void handleSaveReport(e)}
+              className="mt-5 grid grid-cols-1 gap-4 md:grid-cols-2"
+            >
+              <div className="flex flex-col gap-1.5">
+                <label
+                  htmlFor="lead-work-email"
+                  className="text-sm font-medium text-zinc-800 dark:text-zinc-200"
+                >
+                  Work Email <span aria-hidden="true">*</span>
+                </label>
+                <input
+                  id="lead-work-email"
+                  name="email"
+                  type="email"
+                  autoComplete="email"
+                  required
+                  aria-describedby={leadEmailHelpId}
+                  value={leadEmail}
+                  onChange={(e) => setLeadEmail(e.target.value)}
+                  placeholder="alex@company.com"
+                  className={INPUT_CLASS}
+                />
+              </div>
+
+              <div className="flex flex-col gap-1.5">
+                <label
+                  htmlFor="lead-company-name"
+                  className="text-sm font-medium text-zinc-800 dark:text-zinc-200"
+                >
+                  Company Name (Optional)
+                </label>
+                <input
+                  id="lead-company-name"
+                  name="companyName"
+                  type="text"
+                  autoComplete="organization"
+                  maxLength={120}
+                  value={companyName}
+                  onChange={(e) => setCompanyName(e.target.value)}
+                  placeholder="Acme AI"
+                  className={INPUT_CLASS}
+                />
+              </div>
+
+              <div className="flex flex-col gap-1.5">
+                <label
+                  htmlFor="lead-role"
+                  className="text-sm font-medium text-zinc-800 dark:text-zinc-200"
+                >
+                  Role (Optional)
+                </label>
+                <input
+                  id="lead-role"
+                  name="role"
+                  type="text"
+                  autoComplete="organization-title"
+                  maxLength={100}
+                  value={role}
+                  onChange={(e) => setRole(e.target.value)}
+                  placeholder="VP Engineering / Platform Lead"
+                  className={INPUT_CLASS}
+                />
+              </div>
+
+              <div className="flex flex-col gap-1.5">
+                <label
+                  htmlFor="lead-spend-band"
+                  className="text-sm font-medium text-zinc-800 dark:text-zinc-200"
+                >
+                  Monthly AI Spend Band (Optional)
+                </label>
+                <select
+                  id="lead-spend-band"
+                  name="spendBand"
+                  value={spendBand}
+                  onChange={(e) => setSpendBand(e.target.value)}
+                  className={INPUT_CLASS}
+                >
+                  <option value="">Select spend band…</option>
+                  {SPEND_BANDS.map((band) => (
+                    <option key={band} value={band}>
+                      {band}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-4 pt-2 md:col-span-2">
+                <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                  Public reports at <code>/r/[id]</code> omit email, company
+                  name, role, and spend band.
+                </p>
+                <button
+                  type="submit"
+                  disabled={isSavingReport}
+                  className="min-h-12 rounded-xl bg-zinc-900 px-6 py-3 text-sm font-semibold text-white transition-colors hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 dark:bg-zinc-100 dark:text-zinc-950 dark:hover:bg-zinc-200"
+                >
+                  {isSavingReport
+                    ? "Saving & Sending…"
+                    : "Save & Email Shareable Report"}
+                </button>
+              </div>
+            </form>
+
+            {reportError ? (
+              <div
+                role="alert"
+                className="mt-4 rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-sm font-medium text-red-800 dark:border-red-800 dark:bg-red-950/40 dark:text-red-300"
+              >
+                {reportError}
+              </div>
+            ) : null}
+
+            {savedReport ? (
+              <div
+                role="status"
+                aria-live="polite"
+                className="mt-4 space-y-2 rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm text-emerald-950 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200"
+              >
+                <p className="font-semibold">
+                  {savedReport.emailSent
+                    ? "Report saved and emailed! Your anonymised share link is ready:"
+                    : savedReport.emailNotice ||
+                      "Report saved! Your anonymised share link is ready:"}
+                </p>
+                <p>
+                  <Link
+                    href={`/r/${savedReport.id}`}
+                    className="font-mono font-semibold underline decoration-emerald-600 underline-offset-4 hover:text-emerald-700 dark:hover:text-emerald-300"
+                  >
+                    {savedReport.shareUrl}
+                  </Link>
+                </p>
+              </div>
+            ) : null}
+          </section>
+        </div>
       ) : null}
     </div>
   );

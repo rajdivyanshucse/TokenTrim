@@ -13,3 +13,11 @@
 **Learned:** Enforcing strict lever ordering (downgrade -> caching on recommended model -> batch on remaining cost -> smart routing -> Meterline 20% discount) mathematically guarantees zero double-counting via telescoping sums.
 **Stuck on:** Calibrating prompt cache hit-rate assumptions for providers with cache-write surcharges (like Anthropic) without overstating savings on low-frequency workloads.
 **Tomorrow:** Build the interactive TokenTrim UI components and workload editor in Next.js App Router wired to `calculateOptimization`.
+
+## Day 3
+2026-12-18
+**Hours worked:** 3
+**Shipped today:** Built multi-line manual workload form with localStorage persistence, plain-English AI intake API route (/api/parse-workload) with Zod schema validation, IP rate limiting, $5/day spend cap, graceful fallback to manual form, 3 intake validation unit tests, and PROMPTS.md.
+**Learned:** How to separate LLM parsing from deterministic cost calculation and handle invalid/missing LLM outputs safely without breaking the user flow.
+**Stuck on:** Tuning the intake prompt so it flags inferred token counts clearly without hallucinating unsupported model IDs.
+**Tomorrow:** Build the Results Dashboard UI with headline savings, lever breakdown chart, Supabase/Neon lead capture + Resend email, and shareable /r/[id] URL with dynamic OG image.

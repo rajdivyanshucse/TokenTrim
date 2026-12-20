@@ -21,3 +21,11 @@
 **Learned:** How to separate LLM parsing from deterministic cost calculation and handle invalid/missing LLM outputs safely without breaking the user flow.
 **Stuck on:** Tuning the intake prompt so it flags inferred token counts clearly without hallucinating unsupported model IDs.
 **Tomorrow:** Build the Results Dashboard UI with headline savings, lever breakdown chart, Supabase/Neon lead capture + Resend email, and shareable /r/[id] URL with dynamic OG image.
+
+## Day 4
+2026-12-19
+**Hours worked:** 3
+**Shipped today:** Built the Results Dashboard UI with Recharts lever breakdown, conditional >$1,000 and <$50 CTAs, Supabase lead/report storage, Resend transactional email route (/api/reports), public shareable URL (/r/[id]) stripping PII, and dynamic OG image (/api/og).
+**Learned:** How to strip sensitive fields on public share routes and generate dynamic social preview cards using next/og.
+**Stuck on:** Making sure the Recharts responsive container renders cleanly without hydration warnings on mobile.
+**Tomorrow:** Complete 2 remaining real customer conversations, write all 5 entrepreneurial docs (GTM, UNIT_ECONOMICS, CUSTOMER_CONVERSATIONS, LANDING_COPY, METRICS), and ship one UI improvement based on interview feedback.

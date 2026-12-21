@@ -17,7 +17,11 @@ const REQUEST_TIMEOUT_MS = 20_000;
 const INTAKE_MODEL_RATES = {
   "gpt-4o-mini": { inputPer1M: 0.15, outputPer1M: 0.6 },
   "gemini-flash-lite-latest": { inputPer1M: 0.1, outputPer1M: 0.4 },
+  "gemini-flash-latest": { inputPer1M: 0.3, outputPer1M: 2.5 },
 } as const;
+
+type GeminiIntakeModel = "gemini-flash-lite-latest" | "gemini-flash-latest";
+const TRANSIENT_RETRY_DELAY_MS = 800;
 
 // Conservative pre-flight estimate (~1,200 system+user input tokens, ~500 output tokens)
 const ESTIMATED_MAX_CALL_COST_USD = 0.002;
@@ -189,11 +193,14 @@ async function callOpenAiIntake(
   return { content, costUsd, modelUsed: model };
 }
 
-async function callGeminiIntake(
+async function invokeGeminiModel(
   apiKey: string,
-  userInput: string
-): Promise<LlmCallResult> {
-  const model = "gemini-flash-lite-latest";
+  userInput: string,
+  model: GeminiIntakeModel
+): Promise<
+  | { ok: true; result: LlmCallResult }
+  | { ok: false; status: number; errorText: string }
+> {
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
   const response = await fetchWithTimeout(endpoint, {
     method: "POST",
@@ -213,10 +220,7 @@ async function callGeminiIntake(
 
   if (!response.ok) {
     const errorText = await response.text();
-    console.error("Gemini API error:", response.status, errorText);
-    throw new Error(
-      `Gemini API responded with status ${response.status}: ${errorText}`
-    );
+    return { ok: false, status: response.status, errorText };
   }
 
   const payload = (await response.json()) as {
@@ -231,7 +235,7 @@ async function callGeminiIntake(
 
   const content = payload.candidates?.[0]?.content?.parts?.[0]?.text;
   if (!content) {
-    throw new Error("Gemini API returned an empty response.");
+    throw new Error(`Gemini API (${model}) returned an empty response.`);
   }
 
   const promptTokens =
@@ -239,12 +243,58 @@ async function callGeminiIntake(
     Math.ceil((WORKLOAD_INTAKE_SYSTEM_PROMPT.length + userInput.length) / 4);
   const completionTokens =
     payload.usageMetadata?.candidatesTokenCount ?? Math.ceil(content.length / 4);
-  const rates = INTAKE_MODEL_RATES["gemini-flash-lite-latest"];
+  const rates = INTAKE_MODEL_RATES[model];
   const costUsd =
     (promptTokens * rates.inputPer1M + completionTokens * rates.outputPer1M) /
     1_000_000;
 
-  return { content, costUsd, modelUsed: model };
+  return { ok: true, result: { content, costUsd, modelUsed: model } };
+}
+
+async function callGeminiIntake(
+  apiKey: string,
+  userInput: string
+): Promise<LlmCallResult> {
+  const primary = await invokeGeminiModel(
+    apiKey,
+    userInput,
+    "gemini-flash-lite-latest"
+  );
+  if (primary.ok) {
+    return primary.result;
+  }
+
+  if (primary.status === 503 || primary.status === 429) {
+    console.warn(
+      `Gemini primary model returned ${primary.status}; waiting ${TRANSIENT_RETRY_DELAY_MS}ms and retrying with gemini-flash-latest.`
+    );
+    await new Promise((resolve) =>
+      setTimeout(resolve, TRANSIENT_RETRY_DELAY_MS)
+    );
+
+    const fallback = await invokeGeminiModel(
+      apiKey,
+      userInput,
+      "gemini-flash-latest"
+    );
+    if (fallback.ok) {
+      return fallback.result;
+    }
+
+    console.error(
+      "Gemini API error (fallback):",
+      fallback.status,
+      fallback.errorText
+    );
+    throw new Error(
+      `Gemini API responded with status ${fallback.status}: ${fallback.errorText}`
+    );
+  }
+
+  console.error("Gemini API error:", primary.status, primary.errorText);
+  throw new Error(
+    `Gemini API responded with status ${primary.status}: ${primary.errorText}`
+  );
 }
 
 export async function POST(request: NextRequest) {

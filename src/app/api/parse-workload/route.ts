@@ -6,10 +6,12 @@ import {
   WORKLOAD_INTAKE_SYSTEM_PROMPT,
 } from "@/lib/intakeSchema";
 
+export const maxDuration = 30;
+
 const RATE_LIMIT_WINDOW_MS = 60 * 60 * 1000; // 1 hour
 const RATE_LIMIT_MAX_REQUESTS = 10;
 const DEFAULT_DAILY_SPEND_CAP_USD = 5.0;
-const REQUEST_TIMEOUT_MS = 12_000;
+const REQUEST_TIMEOUT_MS = 20_000;
 
 // Conservative pricing per 1M tokens for the intake parser models
 const INTAKE_MODEL_RATES = {
@@ -107,29 +109,45 @@ interface LlmCallResult {
   modelUsed: string;
 }
 
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit,
+  timeoutMs = REQUEST_TIMEOUT_MS
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function callOpenAiIntake(
   apiKey: string,
   userInput: string
 ): Promise<LlmCallResult> {
   const model = process.env.OPENAI_INTAKE_MODEL?.trim() || "gpt-4o-mini";
-  const response = await fetch("https://api.openai.com/v1/chat/completions", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${apiKey}`,
-    },
-    body: JSON.stringify({
-      model,
-      temperature: 0,
-      max_tokens: 900,
-      response_format: { type: "json_object" },
-      messages: [
-        { role: "system", content: WORKLOAD_INTAKE_SYSTEM_PROMPT },
-        { role: "user", content: userInput },
-      ],
-    }),
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-  });
+  const response = await fetchWithTimeout(
+    "https://api.openai.com/v1/chat/completions",
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({
+        model,
+        temperature: 0,
+        max_tokens: 900,
+        response_format: { type: "json_object" },
+        messages: [
+          { role: "system", content: WORKLOAD_INTAKE_SYSTEM_PROMPT },
+          { role: "user", content: userInput },
+        ],
+      }),
+    }
+  );
 
   if (!response.ok) {
     throw new Error(`OpenAI API responded with status ${response.status}.`);
@@ -164,7 +182,7 @@ async function callGeminiIntake(
 ): Promise<LlmCallResult> {
   const model = "gemini-flash-latest";
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
-  const response = await fetch(endpoint, {
+  const response = await fetchWithTimeout(endpoint, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -176,9 +194,11 @@ async function callGeminiIntake(
         temperature: 0,
         maxOutputTokens: 900,
         responseMimeType: "application/json",
+        thinkingConfig: {
+          thinkingBudget: 0,
+        },
       },
     }),
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
 
   if (!response.ok) {

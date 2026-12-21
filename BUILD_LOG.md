@@ -40,8 +40,8 @@
 
 ## Day 6
 2026-12-21
-**Hours worked:** 3
-**Shipped today:** Deployed TokenTrim to Vercel, verified mobile Lighthouse scores (Performance 100, Accessibility 96, Best Practices 100, SEO 100), finalized ARCHITECTURE.md, TESTS.md, RETRO.md, and README.md with screenshots and demo video.
-**Learned:** How to optimize Next.js mobile performance and accessibility for high Lighthouse scores and verify production environment variables end-to-end.
-**Stuck on:** Getting all live env vars (Supabase/Resend/Gemini) synced cleanly on Vercel preview vs production builds.
-**Tomorrow:** Assignment submitted — ready to walk through the codebase and unit economics in Round 2 / interviews.
+**Hours worked:** 4
+**Shipped today:** Debugged and fixed production `/api/parse-workload` (resolved 503 missing env, 502/404 model mismatch, and 504 timeout by switching to `gemini-flash-lite-latest` with `maxDuration = 30`, verified ~1.4s 200 OK response). Verified mobile Lighthouse scores (100/96/100/100) and finalized ARCHITECTURE.md, TESTS.md, RETRO.md, and README.md.
+**Learned:** How to inspect Vercel runtime logs, benchmark model endpoints directly via PowerShell, and bound LLM latency in serverless routes without hurting graceful fallback UX.
+**Stuck on:** Pinned Gemini model IDs returning 404 on the `v1beta` endpoint and `gemini-flash-latest` hitting Vercel timeouts before switching to `gemini-flash-lite-latest`.
+**Tomorrow:** Assignment submitted — rotate test API key and prepare to walk through the codebase and unit economics in Round 2.

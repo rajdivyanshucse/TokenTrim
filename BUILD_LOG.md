@@ -29,3 +29,19 @@
 **Learned:** How to strip sensitive fields on public share routes and generate dynamic social preview cards using next/og.
 **Stuck on:** Making sure the Recharts responsive container renders cleanly without hydration warnings on mobile.
 **Tomorrow:** Complete 2 remaining real customer conversations, write all 5 entrepreneurial docs (GTM, UNIT_ECONOMICS, CUSTOMER_CONVERSATIONS, LANDING_COPY, METRICS), and ship one UI improvement based on interview feedback.
+
+## Day 5
+2026-12-20
+**Hours worked:** 2
+**Shipped today:** Drafted GTM.md, UNIT_ECONOMICS.md, LANDING_COPY.md, and METRICS.md based on real user research insights (excluding flat-rate freelancers from ICP). Started CUSTOMER_CONVERSATIONS.md with Conversation 1 (Aditya Wagh).
+**Learned:** Freelancers on fixed consumer plans (Claude Pro/ChatGPT Plus) don't track token spend; TokenTrim's true ICP is teams on pay-per-token production API billing.
+**Stuck on:** Waiting on 2 more replies from LinkedIn outreach to complete all 3 real customer conversations.
+**Tomorrow:** Complete remaining 2 customer interviews, deploy to Vercel, run Lighthouse audit, finalize ARCHITECTURE.md, TESTS.md, RETRO.md, README.md, record demo video, and submit.
+
+## Day 6
+2026-12-21
+**Hours worked:** 3
+**Shipped today:** Deployed TokenTrim to Vercel, verified mobile Lighthouse scores (Performance 100, Accessibility 96, Best Practices 100, SEO 100), finalized ARCHITECTURE.md, TESTS.md, RETRO.md, and README.md with screenshots and demo video.
+**Learned:** How to optimize Next.js mobile performance and accessibility for high Lighthouse scores and verify production environment variables end-to-end.
+**Stuck on:** Getting all live env vars (Supabase/Resend/Gemini) synced cleanly on Vercel preview vs production builds.
+**Tomorrow:** Assignment submitted — ready to walk through the codebase and unit economics in Round 2 / interviews.

@@ -182,6 +182,8 @@ async function callGeminiIntake(
   });
 
   if (!response.ok) {
+    const errorText = await response.text();
+    console.error("Gemini API error:", response.status, errorText);
     throw new Error(`Gemini API responded with status ${response.status}.`);
   }
 

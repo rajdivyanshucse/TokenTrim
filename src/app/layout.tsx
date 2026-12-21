@@ -18,7 +18,11 @@ export const metadata: Metadata = {
     "Deterministic LLM cost optimization across 18 models and 6 providers with strict non-overlapping lever ordering.",
 };
 
-export default function RootLayout({ children }: LayoutProps<"/">) {
+export default function RootLayout({
+  children,
+}: Readonly<{
+  children: React.ReactNode;
+}>) {
   return (
     <html
       lang="en"

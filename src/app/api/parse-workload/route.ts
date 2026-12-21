@@ -77,16 +77,25 @@ function getDailySpendCapUsd(): number {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_DAILY_SPEND_CAP_USD;
 }
 
+function sanitizeErrorDetails(raw: string): string {
+  return raw
+    .replace(/([?&]key=)[^&\s"']+/gi, "$1[REDACTED]")
+    .replace(/(Bearer\s+)[A-Za-z0-9._-]+/gi, "$1[REDACTED]")
+    .slice(0, 600);
+}
+
 function fallbackJson(
   error: string,
   status: number,
-  headers?: Record<string, string>
+  headers?: Record<string, string>,
+  details?: string
 ) {
   return NextResponse.json(
     {
       ok: false,
       fallbackToManual: true,
       error,
+      ...(details ? { details: sanitizeErrorDetails(details) } : {}),
     },
     { status, headers }
   );
@@ -150,7 +159,11 @@ async function callOpenAiIntake(
   );
 
   if (!response.ok) {
-    throw new Error(`OpenAI API responded with status ${response.status}.`);
+    const errorText = await response.text();
+    console.error("OpenAI API error:", response.status, errorText);
+    throw new Error(
+      `OpenAI API responded with status ${response.status}: ${errorText}`
+    );
   }
 
   const payload = (await response.json()) as {
@@ -201,7 +214,9 @@ async function callGeminiIntake(
   if (!response.ok) {
     const errorText = await response.text();
     console.error("Gemini API error:", response.status, errorText);
-    throw new Error(`Gemini API responded with status ${response.status}.`);
+    throw new Error(
+      `Gemini API responded with status ${response.status}: ${errorText}`
+    );
   }
 
   const payload = (await response.json()) as {
@@ -317,11 +332,14 @@ export async function POST(request: NextRequest) {
     const isTimeout =
       error instanceof Error &&
       (error.name === "TimeoutError" || error.name === "AbortError");
+    const details = error instanceof Error ? error.message : String(error);
     return fallbackJson(
       isTimeout
         ? "AI intake timed out. Please enter or adjust your workload lines manually below."
         : "AI intake service is temporarily unavailable. Please use the manual workload form below.",
-      isTimeout ? 504 : 502
+      isTimeout ? 504 : 502,
+      undefined,
+      details
     );
   }
 
@@ -332,18 +350,26 @@ export async function POST(request: NextRequest) {
   let parsedJson: unknown;
   try {
     parsedJson = JSON.parse(stripJsonFences(llmResult.content));
-  } catch {
+  } catch (error) {
+    const details = error instanceof Error ? error.message : String(error);
     return fallbackJson(
       "AI intake returned unreadable JSON. Please enter your workload manually below.",
-      422
+      422,
+      undefined,
+      details
     );
   }
 
   const validation = intakeSchema.safeParse(parsedJson);
   if (!validation.success) {
+    const details = validation.error.issues
+      .map((issue) => `${issue.path.join(".") || "root"}: ${issue.message}`)
+      .join("; ");
     return fallbackJson(
       "AI intake output did not match the workload schema. Please review or enter fields manually below.",
-      422
+      422,
+      undefined,
+      details
     );
   }
 

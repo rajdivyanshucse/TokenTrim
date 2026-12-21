@@ -51,6 +51,13 @@ function escapeHtml(value: string): string {
     .replaceAll("'", "&#39;");
 }
 
+function sanitizeErrorDetails(raw: string): string {
+  return raw
+    .replace(/([?&]key=)[^&\s"']+/gi, "$1[REDACTED]")
+    .replace(/(Bearer\s+|re_)[A-Za-z0-9._-]+/gi, "$1[REDACTED]")
+    .slice(0, 600);
+}
+
 export async function POST(request: NextRequest) {
   // 1. In-memory IP rate limiting (10 requests / hour per IP)
   const now = Date.now();
@@ -86,9 +93,14 @@ export async function POST(request: NextRequest) {
   let rawBody: unknown;
   try {
     rawBody = await request.json();
-  } catch {
+  } catch (error) {
     return NextResponse.json(
-      { error: "Invalid JSON request body." },
+      {
+        error: "Invalid JSON request body.",
+        details: sanitizeErrorDetails(
+          error instanceof Error ? error.message : String(error)
+        ),
+      },
       { status: 400 }
     );
   }
@@ -114,25 +126,51 @@ export async function POST(request: NextRequest) {
       {
         error:
           "Report storage is not configured on this server (missing Supabase credentials).",
+        details:
+          "Missing NEXT_PUBLIC_SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY.",
       },
       { status: 503 }
     );
   }
 
   const reportId = crypto.randomUUID();
-  const { error: insertError } = await supabase.from("reports").insert({
-    id: reportId,
-    email,
-    company_name: companyName || null,
-    role: role || null,
-    spend_band: spendBand || null,
-    workload: workloads,
-    results: authoritativeResults,
-  });
+  try {
+    const { error: insertError } = await supabase.from("reports").insert({
+      id: reportId,
+      email,
+      company_name: companyName || null,
+      role: role || null,
+      spend_band: spendBand || null,
+      workload: workloads,
+      results: authoritativeResults,
+    });
 
-  if (insertError) {
+    if (insertError) {
+      console.error("Supabase insert error:", insertError);
+      const rawDetails = [
+        insertError.code ? `[${insertError.code}]` : "",
+        insertError.message,
+        insertError.hint ? `(${insertError.hint})` : "",
+      ]
+        .filter(Boolean)
+        .join(" ");
+      return NextResponse.json(
+        {
+          error: "Failed to save report to Supabase. Please try again.",
+          details: sanitizeErrorDetails(rawDetails || String(insertError)),
+        },
+        { status: 500 }
+      );
+    }
+  } catch (error) {
+    console.error("Supabase insert exception:", error);
     return NextResponse.json(
-      { error: "Failed to save report to Supabase. Please try again." },
+      {
+        error: "Failed to save report to Supabase. Please try again.",
+        details: sanitizeErrorDetails(
+          error instanceof Error ? error.message : String(error)
+        ),
+      },
       { status: 500 }
     );
   }
@@ -143,6 +181,7 @@ export async function POST(request: NextRequest) {
   // 4. Send transactional email via Resend
   let emailSent = false;
   let emailNotice: string | undefined;
+  let emailDetails: string | undefined;
 
   const resendApiKey = process.env.RESEND_API_KEY?.trim();
   if (resendApiKey) {
@@ -188,14 +227,22 @@ export async function POST(request: NextRequest) {
       });
 
       if (resendError) {
+        console.error("Resend API error:", resendError);
         emailNotice =
           "Report saved, but email delivery failed in current Resend configuration.";
+        emailDetails = sanitizeErrorDetails(
+          resendError.message || String(resendError)
+        );
       } else {
         emailSent = true;
       }
-    } catch {
+    } catch (error) {
+      console.error("Resend exception:", error);
       emailNotice =
         "Report saved, but transactional email could not be delivered.";
+      emailDetails = sanitizeErrorDetails(
+        error instanceof Error ? error.message : String(error)
+      );
     }
   } else {
     emailNotice =
@@ -208,6 +255,7 @@ export async function POST(request: NextRequest) {
       shareUrl,
       emailSent,
       ...(emailNotice ? { emailNotice } : {}),
+      ...(emailDetails ? { details: emailDetails } : {}),
     },
     { status: 201 }
   );

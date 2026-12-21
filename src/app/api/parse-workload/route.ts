@@ -16,7 +16,7 @@ const REQUEST_TIMEOUT_MS = 20_000;
 // Conservative pricing per 1M tokens for the intake parser models
 const INTAKE_MODEL_RATES = {
   "gpt-4o-mini": { inputPer1M: 0.15, outputPer1M: 0.6 },
-  "gemini-flash-latest": { inputPer1M: 0.3, outputPer1M: 2.5 },
+  "gemini-flash-lite-latest": { inputPer1M: 0.1, outputPer1M: 0.4 },
 } as const;
 
 // Conservative pre-flight estimate (~1,200 system+user input tokens, ~500 output tokens)
@@ -180,7 +180,7 @@ async function callGeminiIntake(
   apiKey: string,
   userInput: string
 ): Promise<LlmCallResult> {
-  const model = "gemini-flash-latest";
+  const model = "gemini-flash-lite-latest";
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
   const response = await fetchWithTimeout(endpoint, {
     method: "POST",
@@ -192,11 +192,8 @@ async function callGeminiIntake(
       contents: [{ role: "user", parts: [{ text: userInput }] }],
       generationConfig: {
         temperature: 0,
-        maxOutputTokens: 900,
+        maxOutputTokens: 1024,
         responseMimeType: "application/json",
-        thinkingConfig: {
-          thinkingBudget: 0,
-        },
       },
     }),
   });
@@ -227,7 +224,7 @@ async function callGeminiIntake(
     Math.ceil((WORKLOAD_INTAKE_SYSTEM_PROMPT.length + userInput.length) / 4);
   const completionTokens =
     payload.usageMetadata?.candidatesTokenCount ?? Math.ceil(content.length / 4);
-  const rates = INTAKE_MODEL_RATES["gemini-flash-latest"];
+  const rates = INTAKE_MODEL_RATES["gemini-flash-lite-latest"];
   const costUsd =
     (promptTokens * rates.inputPer1M + completionTokens * rates.outputPer1M) /
     1_000_000;
